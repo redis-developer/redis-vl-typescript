@@ -5,9 +5,12 @@ import {
     IndexSchema,
     RedisVLError,
     SearchIndex,
+    type SearchResult,
     StorageType,
+    TextQuery,
     VectorDataType,
     VectorQuery,
+    VectorRangeQuery,
 } from '../../src/index.js';
 
 // Helpers for the parametric vector round-trip suite (see fetch() block below).
@@ -1449,6 +1452,207 @@ describe('SearchIndex Integration Tests', () => {
             await client.ft.dropIndex(index.name).catch(() => undefined);
 
             await expect(index.clear()).rejects.toThrow(RedisVLError);
+        });
+    });
+
+    describe('paginate()', () => {
+        const buildIndex = async (name: string) => {
+            const schema = IndexSchema.fromObject({
+                index: { name, prefix: name, storage_type: 'hash' },
+                fields: [
+                    { name: 'title', type: 'text' },
+                    { name: 'category', type: 'tag' },
+                    { name: 'rank', type: 'numeric', attrs: { sortable: true } },
+                ],
+            });
+            const index = new SearchIndex(schema, client);
+            await index.create({ overwrite: true, drop: true });
+            return index;
+        };
+
+        const waitForIndexing = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+        const loadDocuments = async (index: SearchIndex, count: number) => {
+            await index.load(
+                Array.from({ length: count }, (_, rank) => ({
+                    title: `Doc ${rank}`,
+                    category: rank < 4 ? 'a' : 'b',
+                    rank,
+                }))
+            );
+            await waitForIndexing();
+        };
+
+        const collectPages = async (pages: AsyncIterable<SearchResult>) => {
+            const collected: SearchResult[] = [];
+            for await (const page of pages) {
+                collected.push(page);
+            }
+            return collected;
+        };
+
+        it('should walk every document once, with a shorter last page', async () => {
+            const index = await buildIndex('redisvl-test-paginate-short-last');
+            await loadDocuments(index, 7);
+
+            const pages = await collectPages(
+                index.paginate(new FilterQuery({ returnFields: ['rank'] }).sortBy('rank'), 3)
+            );
+
+            expect(pages.map((page) => page.documents.length)).toEqual([3, 3, 1]);
+            const ranks = pages.flatMap((page) => page.documents.map((doc) => doc.value.rank));
+            expect(ranks.map(Number)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+        });
+
+        it('should not yield an empty page when documents fill the last page exactly', async () => {
+            const index = await buildIndex('redisvl-test-paginate-exact');
+            await loadDocuments(index, 6);
+
+            const pages = await collectPages(index.paginate(new FilterQuery().sortBy('rank'), 3));
+
+            expect(pages.map((page) => page.documents.length)).toEqual([3, 3]);
+        });
+
+        it('should walk past the limit the query was built with', async () => {
+            const index = await buildIndex('redisvl-test-paginate-past-limit');
+            await loadDocuments(index, 25);
+
+            const query = new FilterQuery({ numResults: 10 }).sortBy('rank');
+            const pages = await collectPages(index.paginate(query, 10));
+
+            expect(pages.map((page) => page.documents.length)).toEqual([10, 10, 5]);
+            const ids = pages.flatMap((page) => page.documents.map((doc) => doc.id));
+            expect(new Set(ids).size).toBe(25);
+        });
+
+        it('should only walk the documents that match the filter', async () => {
+            const index = await buildIndex('redisvl-test-paginate-filter');
+            await loadDocuments(index, 9);
+
+            const pages = await collectPages(
+                index.paginate(
+                    new FilterQuery({ filter: '@category:{a}', returnFields: ['category'] }),
+                    3
+                )
+            );
+
+            expect(pages.map((page) => page.documents.length)).toEqual([3, 1]);
+            const categories = pages.flatMap((page) =>
+                page.documents.map((doc) => doc.value.category)
+            );
+            expect(categories).toEqual(['a', 'a', 'a', 'a']);
+        });
+
+        it('should yield nothing when no document matches', async () => {
+            const index = await buildIndex('redisvl-test-paginate-no-match');
+            await loadDocuments(index, 3);
+
+            const pages = await collectPages(
+                index.paginate(new FilterQuery({ filter: '@category:{nothing}' }), 5)
+            );
+
+            expect(pages).toEqual([]);
+        });
+
+        it('should yield nothing for an empty index', async () => {
+            const index = await buildIndex('redisvl-test-paginate-empty');
+
+            expect(await collectPages(index.paginate(new FilterQuery(), 5))).toEqual([]);
+        });
+
+        it('should walk every document that matches a TextQuery, past its default numResults', async () => {
+            const index = await buildIndex('redisvl-test-paginate-text');
+            await index.load(
+                Array.from({ length: 20 }, (_, rank) => ({
+                    title: rank < 15 ? `red apple ${rank}` : `green pear ${rank}`,
+                    category: 'a',
+                    rank,
+                }))
+            );
+            await waitForIndexing();
+
+            const query = new TextQuery({
+                text: 'apple',
+                textFieldName: 'title',
+                returnFields: ['title'],
+            }).sortBy('rank');
+            const pages = await collectPages(index.paginate(query, 4));
+
+            expect(pages.map((page) => page.documents.length)).toEqual([4, 4, 4, 3]);
+            const documents = pages.flatMap((page) => page.documents);
+            expect(documents.every((doc) => String(doc.value.title).includes('apple'))).toBe(true);
+            expect(new Set(documents.map((doc) => doc.id)).size).toBe(15);
+        });
+
+        const buildVectorIndex = async (name: string) => {
+            const schema = IndexSchema.fromObject({
+                index: { name, prefix: name, storage_type: 'hash' },
+                fields: [
+                    { name: 'title', type: 'text' },
+                    {
+                        name: 'embedding',
+                        type: 'vector',
+                        attrs: {
+                            algorithm: 'flat',
+                            dims: 3,
+                            distance_metric: 'cosine',
+                            datatype: 'float32',
+                        },
+                    },
+                ],
+            });
+            const index = new SearchIndex(schema, client);
+            await index.create({ overwrite: true, drop: true });
+            await index.load(
+                Array.from({ length: 12 }, (_, position) => ({
+                    title: `Doc ${position}`,
+                    embedding: [position + 1, 1, 1],
+                }))
+            );
+            await waitForIndexing();
+            return index;
+        };
+
+        it('should walk every document within a VectorRangeQuery threshold', async () => {
+            const index = await buildVectorIndex('redisvl-test-paginate-vector-range');
+
+            const query = new VectorRangeQuery({
+                vector: [1, 1, 1],
+                vectorField: 'embedding',
+                distanceThreshold: 0.5,
+                returnFields: ['title'],
+            });
+            const pages = await collectPages(index.paginate(query, 5));
+
+            expect(pages.map((page) => page.documents.length)).toEqual([5, 5, 2]);
+        });
+
+        it('should stop a VectorQuery at its numResults', async () => {
+            const index = await buildVectorIndex('redisvl-test-paginate-vector');
+
+            const query = new VectorQuery({
+                vector: [1, 1, 1],
+                vectorField: 'embedding',
+                numResults: 5,
+                returnFields: ['title'],
+            });
+            const pages = await collectPages(index.paginate(query, 2));
+
+            expect(pages.map((page) => page.documents.length)).toEqual([2, 2, 1]);
+        });
+
+        it('should reject with RedisVLError when the index does not exist', async () => {
+            const name = 'redisvl-test-paginate-never-created';
+            const schema = IndexSchema.fromObject({
+                index: { name, prefix: name, storage_type: 'hash' },
+                fields: [{ name: 'title', type: 'text' }],
+            });
+            const index = new SearchIndex(schema, client);
+            await client.ft.dropIndex(index.name).catch(() => undefined);
+
+            await expect(collectPages(index.paginate(new FilterQuery(), 5))).rejects.toThrow(
+                RedisVLError
+            );
         });
     });
 });

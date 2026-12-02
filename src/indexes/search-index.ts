@@ -19,6 +19,7 @@ import type {
 } from '../query/search/base.js';
 import { VectorQuery } from '../query/search/vector.js';
 import { VectorRangeQuery } from '../query/search/range.js';
+import { CountQuery } from '../query/search/count.js';
 import { HybridQuery } from '../query/hybrid.js';
 import type { AggregationQuery } from '../query/aggregate/aggregation.js';
 import { DISTANCE_NORMALIZERS } from '../utils/distance.js';
@@ -867,6 +868,63 @@ export class SearchIndex {
                 `Failed to execute search query: ${error instanceof Error ? error.message : String(error)}`,
                 { cause: error instanceof Error ? error : undefined }
             );
+        }
+    }
+
+    /**
+     * Run a query one page at a time, for result sets too large to fetch in one call.
+     *
+     * Each loop gives you the next page, and the loop ends when no results are left.
+     * The last page can have fewer than `pageSize` documents.
+     *
+     * Things to know:
+     * - It changes the `offset` and `limit` of the query you pass in. Use a new query
+     *   for any other search afterwards.
+     * - Sort the query on a field with unique values, such as `id`, so pages don't
+     *   repeat or skip documents.
+     * - A `VectorQuery` returns at most `numResults` documents in total. Raise
+     *   `numResults` to get more pages.
+     * - Redis stops paging past 1,000,000 results by default (the
+     *   `search-max-search-results` setting).
+     *
+     * @param query - The query to run. A `CountQuery` is rejected, as it never returns documents.
+     * @param pageSize - Number of documents per page (default: 30). Must be a positive integer.
+     * @yields One `SearchResult` per page, never with an empty `documents` array
+     * @throws {RedisVLError} If pageSize is not a positive integer, the query is a
+     *   `CountQuery`, or Redis fails to run the search. The error is thrown when the
+     *   loop starts, not when you call `paginate()`.
+     *
+     * @example
+     * ```typescript
+     * const query = new FilterQuery({ filter: Tag('brand').eq('nike') }).sortBy('id');
+     *
+     * for await (const page of index.paginate(query, 100)) {
+     *   for (const doc of page.documents) {
+     *     console.log(doc.id, doc.value);
+     *   }
+     * }
+     * ```
+     */
+    async *paginate<T = Record<string, unknown>>(
+        query: BaseQuery,
+        pageSize = 30
+    ): AsyncGenerator<SearchResult<T>, void, undefined> {
+        if (!Number.isInteger(pageSize) || pageSize <= 0) {
+            throw new RedisVLError(`pageSize must be a positive integer, got ${pageSize}`);
+        }
+        if (query instanceof CountQuery) {
+            throw new RedisVLError(
+                'paginate() does not support CountQuery, because it never returns documents. Use search() and read the total instead'
+            );
+        }
+
+        for (let offset = 0; ; offset += pageSize) {
+            query.paging(offset, pageSize);
+            const page = await this.search<T>(query);
+            if (page.documents.length === 0) {
+                return;
+            }
+            yield page;
         }
     }
 

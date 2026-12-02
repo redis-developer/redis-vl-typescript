@@ -291,7 +291,7 @@ const results = await index.search(query);
 
 ### Pagination
 
-Handle large result sets with pagination:
+To fetch one page of results, set an `offset` (how many results to skip) and a `limit` (how many to return):
 
 ```typescript
 const query = new VectorQuery({
@@ -304,6 +304,30 @@ const query = new VectorQuery({
 
 const results = await index.search(query);
 ```
+
+You can also set both after creating the query, with `query.paging(offset, limit)`. Use this when you need one specific page, such as page 3 of a results screen.
+
+To go through every match, use `paginate()` instead. It fetches the first page, then the next, and so on until no results are left, and hands you each page in turn. Each page is the same result object `search()` returns:
+
+```typescript
+import { FilterQuery } from 'redis-vl';
+
+const query = new FilterQuery({ filter: '@category:{electronics}' }).sortBy('id');
+
+for await (const page of index.paginate(query, 100)) {
+    for (const doc of page.documents) {
+        console.log(doc.id, doc.value);
+    }
+}
+```
+
+The page size defaults to 30. Iteration ends at the first page with no documents, so the last page can hold fewer than the page size.
+
+- `paginate()` changes the `offset` and `limit` of the query you pass in, once per page, and leaves the last page's values on it. Any `offset` and `limit` you set yourself are ignored. To search again afterwards, create a new query or call `query.paging()` first.
+- To keep the order stable between pages, sort the query on a field whose values are unique.
+- A `VectorQuery` returns at most `numResults` documents in total, however many pages you ask for. Raise `numResults` to walk further.
+- A `CountQuery` is rejected because it never returns documents. Read `total` from `search()` instead.
+- If Redis fails on a page, the loop throws a `RedisVLError` after the pages you already received.
 
 ### Selecting Return Fields
 
