@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/redis-developer/redis-vl-typescript/compare/redis-vl-v0.4.0...redis-vl-v0.5.0) (2026-12-03)
+
+
+### Features
+
+* **search-index:** add paginate() for iterating large result sets ([eaf392d](https://github.com/redis-developer/redis-vl-typescript/commit/eaf392de66ac532e0fe78a0ad6b03749af7a60a1))
+* **search-index:** add paginate() for iterating large result sets ([c0f8bb1](https://github.com/redis-developer/redis-vl-typescript/commit/c0f8bb1946d338bfdf58d9790fa569128d28b262))
+
 ## [0.4.0](https://github.com/redis-developer/redis-vl-typescript/compare/redis-vl-v0.3.1...redis-vl-v0.4.0) (2026-11-05)
 
 
