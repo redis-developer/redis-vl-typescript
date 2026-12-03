@@ -187,10 +187,15 @@ Remove specific documents with `dropKeys()`. It takes full Redis keys, including
 // Delete one document
 await index.dropKeys('product:prod-1');
 
+// Or build the key from the ID
+await index.dropKeys(index.key('prod-1')); // 'product:prod-1'
+
 // Delete several, using the ids from a search
 const results = await index.search(query);
 const deleted = await index.dropKeys(results.documents.map((doc) => doc.id));
 ```
+
+If you only have a document's ID, `index.key(id)` builds the full key from the index prefix and key separator.
 
 ### Expire Documents
 

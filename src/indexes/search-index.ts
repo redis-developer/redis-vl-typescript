@@ -506,22 +506,8 @@ export class SearchIndex {
      */
     async fetch(key: string): Promise<Record<string, unknown> | null> {
         try {
-            // Normalize prefix (use first prefix if array)
-            const prefix = Array.isArray(this.schema.index.prefix)
-                ? this.schema.index.prefix[0]
-                : this.schema.index.prefix;
-
-            // Build full key with prefix and separator
-            // Normalize prefix by removing trailing separator to avoid double separators (e.g. ::)
-            const normalizedPrefix = prefix.endsWith(this.schema.index.keySeparator)
-                ? prefix.slice(0, -this.schema.index.keySeparator.length)
-                : prefix;
-            const fullKey = normalizedPrefix
-                ? `${normalizedPrefix}${this.schema.index.keySeparator}${key}`
-                : key;
-
             // Fetch using storage layer
-            const results = await this.storage.get(this.client, [fullKey]);
+            const results = await this.storage.get(this.client, [this.key(key)]);
 
             // Return first result (or null)
             return results[0];
@@ -548,28 +534,38 @@ export class SearchIndex {
      */
     async fetchMany(keys: string[], batchSize = 200): Promise<(Record<string, unknown> | null)[]> {
         try {
-            // Normalize prefix (use first prefix if array)
-            const prefix = Array.isArray(this.schema.index.prefix)
-                ? this.schema.index.prefix[0]
-                : this.schema.index.prefix;
-
-            // Build full keys with prefix and separator
-            // Normalize prefix by removing trailing separator to avoid double separators (e.g. ::)
-            const normalizedPrefix = prefix.endsWith(this.schema.index.keySeparator)
-                ? prefix.slice(0, -this.schema.index.keySeparator.length)
-                : prefix;
-            const fullKeys = normalizedPrefix
-                ? keys.map((key) => `${normalizedPrefix}${this.schema.index.keySeparator}${key}`)
-                : keys;
-
             // Fetch using storage layer with pipelining
-            return await this.storage.get(this.client, fullKeys, batchSize);
+            return await this.storage.get(
+                this.client,
+                keys.map((key) => this.key(key)),
+                batchSize
+            );
         } catch (error) {
             throw new RedisVLError(
                 `Failed to fetch documents: ${error instanceof Error ? error.message : String(error)}`,
                 { cause: error instanceof Error ? error : undefined }
             );
         }
+    }
+
+    /**
+     * Build the full Redis key for a document ID, from the index prefix and key separator.
+     *
+     * This is the key `load()` writes when you pass the same value with `idField`.
+     * `dropKeys()` and `expireKeys()` take full keys like this one, while `fetch()`
+     * takes the ID on its own.
+     *
+     * @param id - The document ID, without the prefix
+     * @returns The full Redis key
+     *
+     * @example
+     * ```typescript
+     * const key = index.key('42'); // 'docs:42' for an index with the prefix 'docs'
+     * await index.expireKeys(key, 3600);
+     * ```
+     */
+    key(id: string): string {
+        return this.storage.key(id);
     }
 
     /**
