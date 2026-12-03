@@ -948,6 +948,55 @@ describe('SearchIndex', () => {
                 expect(mockHGetAll).toHaveBeenCalledWith('rvl-test-custom-separator-hash::123');
             });
 
+            it('should read the key that load() writes when the prefix ends with several separators', async () => {
+                const indexInfo = new IndexInfo({
+                    name: 'redisvl-test-trailing-separators-hash',
+                    prefix: 'rvl-test-trailing::',
+                    keySeparator: ':',
+                    storageType: StorageType.HASH,
+                });
+                const hashSchema = new IndexSchema({ index: indexInfo });
+                hashSchema.addField({ name: 'id', type: 'tag' });
+
+                const mockHGetAll = vi.fn();
+                const mockPipeline = {
+                    hGetAll: mockHGetAll,
+                    execAsPipeline: vi.fn().mockResolvedValue([{ id: '123' }]),
+                };
+                (mockClient as any).multi = vi.fn().mockReturnValue(mockPipeline);
+
+                const index = new SearchIndex(hashSchema, mockClient);
+                await index.fetch('123');
+
+                expect(mockHGetAll).toHaveBeenCalledWith('rvl-test-trailing:123');
+            });
+
+            it.each(['.', '|', '*'])(
+                'should read keys built with the separator %s',
+                async (separator) => {
+                    const indexInfo = new IndexInfo({
+                        name: 'redisvl-test-special-separator-hash',
+                        prefix: 'rvl-test-special',
+                        keySeparator: separator,
+                        storageType: StorageType.HASH,
+                    });
+                    const hashSchema = new IndexSchema({ index: indexInfo });
+                    hashSchema.addField({ name: 'id', type: 'tag' });
+
+                    const mockHGetAll = vi.fn();
+                    const mockPipeline = {
+                        hGetAll: mockHGetAll,
+                        execAsPipeline: vi.fn().mockResolvedValue([{ id: '123' }]),
+                    };
+                    (mockClient as any).multi = vi.fn().mockReturnValue(mockPipeline);
+
+                    const index = new SearchIndex(hashSchema, mockClient);
+                    await index.fetch('123');
+
+                    expect(mockHGetAll).toHaveBeenCalledWith(`rvl-test-special${separator}123`);
+                }
+            );
+
             it('should handle array prefix (use first prefix)', async () => {
                 const indexInfo = new IndexInfo({
                     name: 'redisvl-test-array-prefix',
@@ -1160,6 +1209,30 @@ describe('SearchIndex', () => {
                 expect(results).toHaveLength(5);
                 // With batchSize=2, should execute pipeline 3 times (2+2+1)
                 expect(mockPipeline.execAsPipeline).toHaveBeenCalledTimes(3);
+            });
+
+            it('should build every key the way load() does', async () => {
+                const indexInfo = new IndexInfo({
+                    name: 'redisvl-test-fetch-many-trailing',
+                    prefix: 'rvl-test-trailing::',
+                    keySeparator: ':',
+                    storageType: StorageType.HASH,
+                });
+                const hashSchema = new IndexSchema({ index: indexInfo });
+                hashSchema.addField({ name: 'id', type: 'tag' });
+
+                const mockHGetAll = vi.fn();
+                const mockPipeline = {
+                    hGetAll: mockHGetAll,
+                    execAsPipeline: vi.fn().mockResolvedValue([{ id: '1' }, { id: '2' }]),
+                };
+                mockClient.multi = vi.fn().mockReturnValue(mockPipeline);
+
+                const index = new SearchIndex(hashSchema, mockClient);
+                await index.fetchMany(['1', '2']);
+
+                expect(mockHGetAll).toHaveBeenCalledWith('rvl-test-trailing:1');
+                expect(mockHGetAll).toHaveBeenCalledWith('rvl-test-trailing:2');
             });
 
             describe('batchSize validation', () => {
@@ -1476,6 +1549,71 @@ describe('SearchIndex', () => {
             const index = new SearchIndex(schema, mockClient);
 
             await expect(index.clear()).rejects.toThrow(/Failed to clear index.*NOPERM/);
+        });
+    });
+
+    describe('key()', () => {
+        const indexWith = (options: { prefix: string | string[]; keySeparator?: string }) => {
+            const customSchema = new IndexSchema({
+                index: new IndexInfo({
+                    name: 'redisvl-test-key',
+                    storageType: StorageType.HASH,
+                    ...options,
+                }),
+            });
+            return new SearchIndex(customSchema, mockClient);
+        };
+
+        it('should join the prefix, the key separator and the id', () => {
+            const index = new SearchIndex(schema, mockClient);
+
+            expect(index.key('123')).toBe('rvl-test:123');
+        });
+
+        it('should not repeat the separator when the prefix already ends with it', () => {
+            expect(indexWith({ prefix: 'docs:' }).key('123')).toBe('docs:123');
+        });
+
+        it('should use the key separator of the schema', () => {
+            expect(indexWith({ prefix: 'docs', keySeparator: '/' }).key('123')).toBe('docs/123');
+        });
+
+        it('should use the first prefix when the index has several', () => {
+            expect(indexWith({ prefix: ['docs', 'archive'] }).key('123')).toBe('docs:123');
+        });
+
+        it('should return the id on its own when the prefix is empty', () => {
+            expect(indexWith({ prefix: '' }).key('123')).toBe('123');
+        });
+
+        it('should drop every separator that ends the prefix', () => {
+            expect(indexWith({ prefix: 'docs::', keySeparator: ':' }).key('123')).toBe('docs:123');
+        });
+
+        it.each(['.', '|', '*', '+', '?'])(
+            'should join with the separator %s, which is special in a regular expression',
+            (separator) => {
+                expect(indexWith({ prefix: 'docs', keySeparator: separator }).key('123')).toBe(
+                    `docs${separator}123`
+                );
+            }
+        );
+
+        it.each(['.', '|', '*'])(
+            'should drop a trailing separator %s from the prefix',
+            (separator) => {
+                expect(
+                    indexWith({ prefix: `docs${separator}`, keySeparator: separator }).key('123')
+                ).toBe(`docs${separator}123`);
+            }
+        );
+
+        it('should return the same key that load() writes for that id', async () => {
+            const index = new SearchIndex(schema, mockClient);
+
+            const [key] = await index.load([{ id: 'abc', title: 'Document' }], { idField: 'id' });
+
+            expect(index.key('abc')).toBe(key);
         });
     });
 

@@ -94,15 +94,25 @@ export abstract class BaseStorage {
         }
 
         // Normalize prefix by removing trailing separators
-        const normalizedPrefix = keySeparator
-            ? prefixStr.replace(new RegExp(`${keySeparator}+$`), '')
-            : prefixStr;
+        let normalizedPrefix = prefixStr;
+        if (keySeparator) {
+            while (normalizedPrefix.endsWith(keySeparator)) {
+                normalizedPrefix = normalizedPrefix.slice(0, -keySeparator.length);
+            }
+        }
 
         if (!normalizedPrefix) {
             return id;
         }
 
         return `${normalizedPrefix}${keySeparator}${id}`;
+    }
+
+    /**
+     * Build the Redis key for a document ID, using the index prefix and key separator.
+     */
+    key(id: string): string {
+        return this.createKey(id, this.schema.index.prefix, this.schema.index.keySeparator);
     }
 
     /**

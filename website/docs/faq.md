@@ -66,9 +66,7 @@ Yes! RedisVL works with any Redis instance that has **RediSearch** and **RedisJS
 
 **Requirements:**
 
-- Redis 7.2+ (or Redis Stack)
-- RediSearch module
-- RedisJSON module (for JSON storage type)
+- Redis 8 or later, which includes the RediSearch and RedisJSON modules
 
 **Check if modules are installed:**
 

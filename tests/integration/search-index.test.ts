@@ -1455,6 +1455,27 @@ describe('SearchIndex Integration Tests', () => {
         });
     });
 
+    describe('key()', () => {
+        it('should build the key that load() writes, so dropKeys() deletes the document', async () => {
+            const schema = IndexSchema.fromObject({
+                index: {
+                    name: 'redisvl-test-key',
+                    prefix: 'redisvl-test-key',
+                    storage_type: 'hash',
+                },
+                fields: [{ name: 'title', type: 'text' }],
+            });
+            const index = new SearchIndex(schema, client);
+            await index.create({ overwrite: true, drop: true });
+            await index.load([{ id: 'abc', title: 'Hello' }], { idField: 'id' });
+            const key = index.key('abc');
+
+            expect(await client.exists(key)).toBe(1);
+            expect(await index.dropKeys(key)).toBe(1);
+            expect(await client.exists(key)).toBe(0);
+        });
+    });
+
     describe('paginate()', () => {
         const buildIndex = async (name: string) => {
             const schema = IndexSchema.fromObject({
