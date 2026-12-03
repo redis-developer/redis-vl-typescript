@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0](https://github.com/redis-developer/redis-vl-typescript/compare/redis-vl-v0.5.0...redis-vl-v0.6.0) (2026-12-03)
+
+
+### Features
+
+* **cache:** add SemanticCache for caching LLM responses ([38db272](https://github.com/redis-developer/redis-vl-typescript/commit/38db272b35c05743b8ed9196e75f2d4f74c397e4))
+* **cache:** add SemanticCache for caching LLM responses ([83817de](https://github.com/redis-developer/redis-vl-typescript/commit/83817de2406879d27dd1a7b983fe5e3c2140f2b6))
+* **search-index:** add key() to build a document key from an id ([ac03a80](https://github.com/redis-developer/redis-vl-typescript/commit/ac03a8042de287dde5386d2f0e53c2761f2671ff))
+
 ## [0.5.0](https://github.com/redis-developer/redis-vl-typescript/compare/redis-vl-v0.4.0...redis-vl-v0.5.0) (2026-12-03)
 
 
