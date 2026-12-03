@@ -8,6 +8,8 @@ import { RedisVLError, SchemaValidationError } from '../../../src/errors.js';
 import { VectorQuery } from '../../../src/query/search/vector.js';
 import { TextQuery } from '../../../src/query/search/text.js';
 import { FilterQuery } from '../../../src/query/search/filter-query.js';
+import { CountQuery } from '../../../src/query/search/count.js';
+import type { SearchResult } from '../../../src/query/search/base.js';
 import { AggregationQuery, Reducers } from '../../../src/query/aggregate/aggregation.js';
 import { encodeVectorBuffer } from '../../../src/redis/utils.js';
 
@@ -1997,6 +1999,197 @@ describe('SearchIndex', () => {
                     },
                 })
             );
+        });
+    });
+
+    describe('paginate()', () => {
+        const buildPage = (ids: string[], total = ids.length) =>
+            ({
+                total,
+                documents: ids.map((id) => ({ id: `rvl-test:${id}`, value: { title: id } })),
+                warnings: [],
+            }) as Awaited<ReturnType<SearchFunction>>;
+
+        const collectPages = async (pages: AsyncIterable<SearchResult>) => {
+            const collected: SearchResult[] = [];
+            for await (const page of pages) {
+                collected.push(page);
+            }
+            return collected;
+        };
+
+        it('should request consecutive pages until one comes back empty', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch
+                .mockResolvedValueOnce(buildPage(['a', 'b'], 5))
+                .mockResolvedValueOnce(buildPage(['c', 'd'], 5))
+                .mockResolvedValueOnce(buildPage(['e'], 5))
+                .mockResolvedValueOnce(buildPage([], 5));
+
+            const index = new SearchIndex(schema, mockClient);
+            const pages = await collectPages(index.paginate(new FilterQuery(), 2));
+
+            expect(pages.map((page) => page.documents.map((doc) => doc.id))).toEqual([
+                ['rvl-test:a', 'rvl-test:b'],
+                ['rvl-test:c', 'rvl-test:d'],
+                ['rvl-test:e'],
+            ]);
+            expect(ftSearch.mock.calls.map((call) => call[2]?.LIMIT)).toEqual([
+                { from: 0, size: 2 },
+                { from: 2, size: 2 },
+                { from: 4, size: 2 },
+                { from: 6, size: 2 },
+            ]);
+        });
+
+        it('should not yield an empty page when the total is an exact multiple of pageSize', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch
+                .mockResolvedValueOnce(buildPage(['a', 'b'], 4))
+                .mockResolvedValueOnce(buildPage(['c', 'd'], 4))
+                .mockResolvedValueOnce(buildPage([], 4));
+
+            const index = new SearchIndex(schema, mockClient);
+            const pages = await collectPages(index.paginate(new FilterQuery(), 2));
+
+            expect(pages).toHaveLength(2);
+            expect(ftSearch).toHaveBeenCalledTimes(3);
+        });
+
+        it('should yield nothing when the query matches no documents', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch.mockResolvedValue(buildPage([], 0));
+
+            const index = new SearchIndex(schema, mockClient);
+            const pages = await collectPages(index.paginate(new FilterQuery(), 5));
+
+            expect(pages).toEqual([]);
+            expect(ftSearch).toHaveBeenCalledTimes(1);
+        });
+
+        it('should yield the total and documents that search() returns', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch
+                .mockResolvedValueOnce(buildPage(['a', 'b'], 7))
+                .mockResolvedValueOnce(buildPage([], 7));
+
+            const index = new SearchIndex(schema, mockClient);
+            const [page] = await collectPages(index.paginate(new FilterQuery(), 2));
+
+            expect(page.total).toBe(7);
+            expect(page.documents).toEqual([
+                { id: 'rvl-test:a', value: { title: 'a' }, score: undefined },
+                { id: 'rvl-test:b', value: { title: 'b' }, score: undefined },
+            ]);
+        });
+
+        it('should use a pageSize of 30 when none is given', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch.mockResolvedValue(buildPage([], 0));
+
+            const index = new SearchIndex(schema, mockClient);
+            await collectPages(index.paginate(new FilterQuery()));
+
+            expect(ftSearch.mock.calls[0][2]?.LIMIT).toEqual({ from: 0, size: 30 });
+        });
+
+        it('should start at offset 0 whatever paging the query already has', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch.mockResolvedValue(buildPage([], 0));
+
+            const index = new SearchIndex(schema, mockClient);
+            await collectPages(index.paginate(new FilterQuery({ offset: 50, limit: 5 }), 10));
+
+            expect(ftSearch.mock.calls[0][2]?.LIMIT).toEqual({ from: 0, size: 10 });
+        });
+
+        it('should leave the paging of the last request on the query it was given', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch
+                .mockResolvedValueOnce(buildPage(['a', 'b'], 2))
+                .mockResolvedValueOnce(buildPage([], 2));
+
+            const index = new SearchIndex(schema, mockClient);
+            const query = new FilterQuery();
+            await collectPages(index.paginate(query, 2));
+
+            expect(query.offset).toBe(2);
+            expect(query.limit).toBe(2);
+        });
+
+        it('should keep the sort of the query on every page', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch
+                .mockResolvedValueOnce(buildPage(['a', 'b'], 2))
+                .mockResolvedValueOnce(buildPage([], 2));
+
+            const index = new SearchIndex(schema, mockClient);
+            await collectPages(index.paginate(new FilterQuery().sortBy('title'), 2));
+
+            for (const call of ftSearch.mock.calls) {
+                expect(call[2]).toEqual(
+                    expect.objectContaining({
+                        SORTBY: expect.objectContaining({ BY: 'title' }),
+                    })
+                );
+            }
+        });
+
+        it('should stop requesting pages when the caller leaves the loop', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch.mockResolvedValue(buildPage(['a', 'b'], 100));
+
+            const index = new SearchIndex(schema, mockClient);
+            for await (const page of index.paginate(new FilterQuery(), 2)) {
+                expect(page.documents).toHaveLength(2);
+                break;
+            }
+
+            expect(ftSearch).toHaveBeenCalledTimes(1);
+        });
+
+        it('should reject with RedisVLError when a page fails, after yielding the earlier pages', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            ftSearch
+                .mockResolvedValueOnce(buildPage(['a', 'b'], 4))
+                .mockRejectedValueOnce(new Error('connection lost'));
+
+            const index = new SearchIndex(schema, mockClient);
+            const pages: SearchResult[] = [];
+            const iterating = (async () => {
+                for await (const page of index.paginate(new FilterQuery(), 2)) {
+                    pages.push(page);
+                }
+            })();
+
+            await expect(iterating).rejects.toThrow(RedisVLError);
+            await expect(iterating).rejects.toThrow(/connection lost/);
+            expect(pages).toHaveLength(1);
+        });
+
+        it.each([0, -1, 1.5, NaN, Infinity])(
+            'should reject pageSize %s before querying Redis',
+            async (pageSize) => {
+                const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+                const index = new SearchIndex(schema, mockClient);
+
+                const iterating = collectPages(index.paginate(new FilterQuery(), pageSize));
+
+                await expect(iterating).rejects.toThrow(RedisVLError);
+                await expect(iterating).rejects.toThrow(/pageSize must be a positive integer/);
+                expect(ftSearch).not.toHaveBeenCalled();
+            }
+        );
+
+        it('should reject a CountQuery before querying Redis', async () => {
+            const ftSearch = mockClient.ft.search as MockedFunction<SearchFunction>;
+            const index = new SearchIndex(schema, mockClient);
+
+            const iterating = collectPages(index.paginate(new CountQuery(), 10));
+
+            await expect(iterating).rejects.toThrow(RedisVLError);
+            await expect(iterating).rejects.toThrow(/does not support CountQuery/);
+            expect(ftSearch).not.toHaveBeenCalled();
         });
     });
 

@@ -150,7 +150,7 @@ const q = new FilterQuery({ filter: Tag('brand').eq('nike') })
 | ------ | --------- |
 | `setFilter(filter)` | Replace the filter. Pass `null` to clear it. |
 | `setReturnFields(fields)` | Replace the returned fields. Call with no arguments to clear. |
-| `paging(offset, limit)` | Set pagination. A `limit` of `0` fetches only the total. |
+| `paging(offset, limit)` | Set the offset and limit for one request. A `limit` of `0` fetches only the total. To go through every page, see [Pagination](./search-index.md#pagination). |
 | `sortBy(field, { direction })` | Set the sort. Each call replaces the previous sort; `sortBy(null)` clears it. |
 
 `FT.SEARCH` supports a single sort field. An `options.sortBy` passed to `index.search()` overrides the query-level sort. Vector queries (`VectorQuery`, `VectorRangeQuery`) sort by their distance alias by default, so `documents[0]` is always the closest match.

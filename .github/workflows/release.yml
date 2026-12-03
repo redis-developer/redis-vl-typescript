@@ -9,6 +9,10 @@ on:
 permissions:
     contents: read
 
+# Skip onnxruntime-node's optional GPU downloads; CI runners have no GPU.
+env:
+    ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
     release-please:
         name: Release PR / Release

@@ -7,6 +7,10 @@ on:
             - main
     workflow_call: # allow other workflows (e.g. release) to require this check
 
+# Skip onnxruntime-node's optional GPU downloads; CI runners have no GPU.
+env:
+    ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
     lint:
         name: Lint and Format Check
