@@ -10,10 +10,10 @@ sidebar_position: 1
 
 - **Schema-driven index management** - Define your data model once, use it everywhere
 - **Vector search abstractions** - Simplified APIs for similarity search and hybrid queries
-- **Advanced tuning** (coming soon) - Algorithm-specific parameters, distance normalization, hybrid policies
-- **AI-native utilities** (coming soon) - Semantic caching, LLM memory, vectorizer integrations
-- **Type safety** (coming soon) - Full TypeScript support with auto-complete and type checking
-- **Production features** (coming soon)- Batch operations, validation, error handling, TTL management
+- **Advanced tuning** - Algorithm-specific parameters, distance normalization, hybrid policies
+- **AI-native utilities** - Semantic caching and vectorizer integrations, with LLM memory and semantic routing coming soon
+- **Type safety** - Full TypeScript support with auto-complete and type checking
+- **Production features** - Batch operations, validation, error handling, TTL management
 
 ---
 
@@ -41,10 +41,10 @@ npm link redis-vl
 
 ## Prerequisites
 
-You need **Redis Stack** (includes RediSearch and RedisJSON modules):
+You need **Redis 8 or later**, which includes the Search and JSON modules:
 
 ```bash
-docker run -d -p 6379:6379 redis/redis-stack:latest
+docker run -d --name redis -p 6379:6379 redis:8
 ```
 
 Or use [Redis Cloud](https://redis.com/try-free/) for a managed solution.
@@ -116,21 +116,25 @@ console.log(`Found ${results.total} products`);
 ### 🔍 Vector Search
 
 - Similarity search with metadata filters
+- Range, text, and hybrid queries (vector + text + numeric)
+- Multiple distance metrics (cosine, L2, IP)
+- Distance normalization for user-friendly 0-1 similarity scores
+- Algorithm-specific tuning (HNSW and FLAT)
 
 **Coming soon**:
 
-- Hybrid queries (vector + text + numeric)
-- Multiple distance metrics (cosine, L2, IP)
-- Distance normalization for user-friendly 0-1 similarity scores
-- Algorithm-specific tuning (HNSW, FLAT, SVS-VAMANA)
+- SVS-VAMANA indexes
 
+### 🤖 AI Extensions
 
-### 🤖 AI Extensions (Coming soon)
+- **[Semantic Cache](./user-guide/semantic-cache)** - Cache LLM responses by semantic similarity
+- **[Vectorizers](./user-guide/vectorizers)** - HuggingFace embeddings
 
-- **Semantic Caching** - Cache LLM responses by semantic similarity
-- **LLM Memory** - Manage conversation history for AI agents
-- **Vectorizers** - HuggingFace, OpenAI, Cohere integrations
-- **Semantic Routing** - Intent-based query classification
+**Coming soon**:
+
+- **Semantic Routing**: Intent-based query classification
+- **LLM Memory**: Manage conversation history for AI agents
+- **More Vectorizers**: OpenAI, Cohere, Azure, VertexAI
 
 ---
 
@@ -138,11 +142,12 @@ console.log(`Found ${results.total} products`);
 
 ### Learn the Basics
 
-- **[Schema](./user-guide/schema)** - Define your data structure with fields and storage types
-- **[Search Index](./user-guide/search-index)** - Create indexes, load data, and perform CRUD operations
-- **[Vectorizers](./user-guide/vectorizers)** - Generate embeddings for semantic search
+- **[Schema](./user-guide/schema)**: Define your data structure with fields and storage types
+- **[Search Index](./user-guide/search-index)**: Create indexes, load data, and perform CRUD operations
+- **[Vectorizers](./user-guide/vectorizers)**: Generate embeddings for semantic search
+- **[Semantic Cache](./user-guide/semantic-cache)**: Cache LLM responses and find them by the meaning of the prompt
 
 ### Reference
 
-- **[API Reference](./api/)** - Complete API documentation (auto-generated from code)
-- **[GitHub Repository](https://github.com/redis-developer/redis-vl-typescript)** - Source code and issues
+- **[API Reference](./api/)**: Complete API documentation (auto-generated from code)
+- **[GitHub Repository](https://github.com/redis-developer/redis-vl-typescript)**: Source code and issues

@@ -20,10 +20,11 @@ Redis Vector Library (RedisVL) is the TypeScript/Node.js client for building AI 
 
 ## Features
 
-- **Index Management** — Schema design, data loading, and CRUD operations
-- **Vector Search** — Similarity search with metadata filters and hybrid queries via `VectorQuery`
-- **Vectorizers** — HuggingFace embeddings for semantic search
-- **Distance Normalization** — User-friendly 0–1 similarity scores
+- **Index Management**: Schema design, data loading, and CRUD operations
+- **Vector Search**: Similarity, range, text, and hybrid queries with a type-safe filter API
+- **Vectorizers**: HuggingFace embeddings for semantic search
+- **Semantic Cache**: Cache LLM responses and find them by the meaning of the prompt
+- **Distance Normalization**: User-friendly 0-1 similarity scores
 
 ### Use Cases
 
@@ -52,13 +53,13 @@ npm link redis-vl
 
 ### Redis
 
-Choose from multiple Redis deployment options:
+You need Redis 8 or later, which includes the Search and JSON modules. Choose from multiple Redis deployment options:
 
 1. [Redis Cloud](https://redis.io/try-free): Managed cloud database (free tier available)
-2. [Redis Stack](https://redis.io/docs/getting-started/install-stack/docker/): Docker image for development
+2. [Redis](https://hub.docker.com/_/redis): Docker image for development
 
     ```bash
-    docker run -d --name redis-stack -p 6379:6379 -p 8001:8001 redis/redis-stack:latest
+    docker run -d --name redis -p 6379:6379 redis:8
     ```
 
 > Enhance your experience and observability with the free [Redis Insight GUI](https://redis.io/insight/).
@@ -188,14 +189,29 @@ await index.load(documents, {
 
 **[Learn more about vectorizers →](https://redis-developer.github.io/redis-vl-typescript/docs/user-guide/vectorizers)**
 
+### Semantic Cache
+
+Cache LLM responses, and find them again by the meaning of the prompt:
+
+```typescript
+import { SemanticCache } from 'redis-vl';
+
+const cache = await SemanticCache.create({ client, vectorizer, ttl: 3600 });
+
+const [hit] = await cache.check({ prompt: question });
+if (!hit) {
+    const response = await askTheLlm(question);
+    await cache.store({ prompt: question, response });
+}
+```
+
+**[Learn more about the semantic cache →](https://redis-developer.github.io/redis-vl-typescript/docs/user-guide/semantic-cache)**
+
 ## Coming Soon
 
-- **Hybrid Search** - Combine vector, text, and numeric filters
-- **Range Queries** - Vector search within distance range
-- **Semantic Caching** - Cache LLM responses by similarity
-- **LLM Memory** - Context management for AI agents
-- **Semantic Routing** - Intent-based query classification
-- **More Vectorizers** - OpenAI, Cohere, Azure, VertexAI
+- **Semantic Routing**: Intent-based query classification
+- **LLM Memory**: Context management for AI agents
+- **More Vectorizers**: OpenAI, Cohere, Azure, VertexAI
 
 ## Helpful Links
 

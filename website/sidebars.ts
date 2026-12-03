@@ -26,6 +26,7 @@ const sidebars: SidebarsConfig = {
                 'user-guide/hybrid-search',
                 'user-guide/aggregation',
                 'user-guide/vectorizers',
+                'user-guide/semantic-cache',
             ],
         },
         {
