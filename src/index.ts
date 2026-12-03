@@ -84,6 +84,16 @@ export {
     type HuggingFaceConfig,
 } from './vectorizers/index.js';
 
+// Extension exports
+export { SemanticCache } from './extensions/cache/llm/semantic-cache.js';
+export type {
+    SemanticCacheConfig,
+    CacheCheckOptions,
+    CacheStoreOptions,
+    CacheHit,
+    CacheFilters,
+} from './extensions/cache/llm/semantic-cache.js';
+
 // Utility exports
 export {
     normalizeCosineDistance,
